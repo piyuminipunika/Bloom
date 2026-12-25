@@ -11,6 +11,94 @@ art+='<path fill="'+c+'" d="M0 300 '+Array.from({length:551},(_,i)=>'L'+i*2+' '+
 if(j>=2)for(let x=500;x<1110;x+=5){let h=(j==3?70:22)*(.2+Math.sin(x*73)**4);art+='<path fill="'+c+'" transform="translate('+x+' '+(y(x)+7)+') scale('+h/50+')" d="M0 -50L-6 -27H-3L-10 -13H-6L-13 0H13L6 -13H10L3 -27H6Z"/>'}}
 art+='<path stroke="#645183" fill="none" stroke-width="2" d="M680 76q7 -2 11 5q3 -8 11 -9M716 52q6 0 9 5q3 -7 9 -7M657 55q5 0 8 4q2 -6 8 -6"/><rect width="1100" height="250" fill="url(#veil)"/></svg>'
 function save(){try{localStorage.pagesBloom=JSON.stringify(data);queueSync()}catch{alert('Storage full. Changes are temporary. Export a backup before leaving.')}modal.close();render()}
+const pieState={period:0,offset:0,selected:null,showRest:false}
+function pieRange(period,offset){
+ const start=new Date(day()+'T12:00')
+ function advance(d,n){
+ if(period<2)d.setDate(d.getDate()+n*(period?7:1))
+ else if(period===2)d.setMonth(d.getMonth()+n)
+ else d.setFullYear(d.getFullYear()+n)
+ }
+ if(period===1)start.setDate(start.getDate()-(start.getDay()+6)%7)
+ if(period>=2)start.setDate(1)
+ if(period===3)start.setMonth(0)
+ advance(start,offset)
+ const end=new Date(start);advance(end,1)
+ const iso=d=>d.toLocaleDateString('sv-SE')
+ const format=(d,options)=>d.toLocaleDateString('en-GB',options)
+ const last=new Date(end);last.setDate(last.getDate()-1)
+ const short={day:'numeric',month:'short'}
+ const title=[format(start,{weekday:'short',...short,year:'numeric'}),format(start,short)+' – '+format(last,{...short,year:'numeric'}),format(start,{month:'long',year:'numeric'}),String(start.getFullYear())][period]
+ start.setHours(0,0,0,0);end.setHours(0,0,0,0)
+ return {from:iso(start),until:iso(end),title,span:Math.max(0,Math.floor((Math.min(Date.now(),end)-start)/1000))}
+}
+function clockText(s){return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x=>String(x).padStart(2,'0')).join(':')}
+function pieReport(){
+ const range=pieRange(pieState.period,pieState.offset),map=new Map(),palette=['#4285ef','#41bdb4','#9671db','#f59a64','#df6595','#5eae74','#d8a331','#5570ae']
+ let tracked=0
+ for(const log of data.logs){
+ if(log.date<range.from||log.date>=range.until)continue
+ const sec=Math.round(log.min*60);if(!(sec>0))continue
+ const id=subjectId(log),name=subjectName(id)||log.title.trim()||'Other',key=subjectName(id)?'s'+id:'t'+name.toLowerCase()
+ if(!map.has(key))map.set(key,{key,name,seconds:0,items:[]})
+ let group=map.get(key);group.seconds+=sec;tracked+=sec;group.items.push(log)
+ }
+ const groups=[...map.values()].sort((a,b)=>b.seconds-a.seconds)
+ groups.forEach((g,i)=>g.color=palette[i]||'hsl('+((i*137)%360)+',55%,54%)')
+ let rest=pieState.showRest?Math.max(0,range.span-tracked):0
+ if(rest)groups.push({key:'rest',name:'Untracked',seconds:rest,items:[],color:'#d7dce9'})
+ const total=tracked+rest
+ let pos=0
+ for(const g of groups){g.begin=pos;g.share=g.seconds/total;pos+=g.share;g.end=pos}
+ return {range,groups,tracked}
+}
+function adjustPie(field,value){
+ pieState[field]=value
+ if(field==='period')pieState.offset=0
+ pieState.selected=null
+ $('#studyPie').innerHTML=pieHTML()
+}
+function choosePie(i){
+ const g=pieReport().groups[i];if(!g)return
+ pieState.selected=g.key;$('#studyPie').innerHTML=pieHTML()
+}
+function tapPie(e){
+ let r=e.currentTarget.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2
+ if(Math.hypot(x,y)<r.width*.265)return adjustPie('selected',null)
+ let a=(Math.atan2(x,-y)/(Math.PI*2)+1)%1
+ choosePie(pieReport().groups.findIndex(g=>a<g.end))
+}
+function pieHTML(){
+ const {range,groups,tracked}=pieReport(),s=pieState,focus=groups.find(g=>g.key===s.selected)
+ const colors=groups.map(g=>(focus&&focus!==g?'#ebe8f3':g.color)+' '+100*g.begin+'% '+100*g.end+'%').join(',')
+ const percent=g=>g.share<.005?'<1%':Math.round(100*g.share)+'%'
+ return `<style>
+ #studyPie{font-variant-numeric:tabular-nums;min-width:0;text-align:center}
+ #studyPie .tabs{display:flex;background:#f1eff7;border-radius:30px;padding:4px;margin:12px 0 16px}
+ #studyPie .tabs button{flex:1;padding:8px 0;border-radius:24px;background:transparent;font-size:13px}
+ #studyPie .tabs button[aria-pressed=true]{background:white;color:#6341a0;box-shadow:0 2px 7px #44336415}
+ #studyPie .donut{width:min(100%,275px);aspect-ratio:1;margin:20px auto;border-radius:50%;display:grid;place-items:center;cursor:pointer;box-shadow:0 5px 18px #38276013}
+ #studyPie .core{display:grid;align-content:center;background:white;border-radius:50%;width:53%;height:53%;box-shadow:0 0 10px #33275516;gap:4px}
+ #studyPie .legend{width:100%;background:transparent;display:grid;text-align:left;grid-template-columns:10px minmax(0,1fr) auto 44px;align-items:center;gap:8px;padding:13px 2px;border-top:1px solid #eeeaf5;border-radius:0;font-size:14px}
+ #studyPie .legend[aria-pressed=true]{background:#f8f6fc}
+ #studyPie .legend small{text-align:right}
+ #studyPie .legend span{overflow-wrap:anywhere}
+ #studyPie button:disabled{opacity:.3;cursor:default}
+ #studyPie label{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0;color:#706784;font-size:13px}
+ #studyPie input{margin:0;width:17px;height:17px}
+ </style>
+ <div class=row><h2>Study time</h2><button onclick="adjustPie('offset',0)">Today</button></div>
+ <div class=tabs>${['Day','Week','Month','Year'].map((t,i)=>`<button aria-pressed="${i===s.period}" onclick="adjustPie('period',${i})">${t}</button>`).join('')}</div>
+ <div style="display:flex;gap:4px;align-items:center;justify-content:space-between"><button aria-label="Previous period" onclick="adjustPie('offset',${s.offset-1})">‹</button><b>${range.title}</b><button aria-label="Next period" ${s.offset===0?'disabled':''} onclick="adjustPie('offset',${s.offset+1})">›</button></div>
+ <div class=donut onclick="tapPie(event)" style="background:${colors?'conic-gradient('+colors+')':'#edeaf5'}">
+ <div class=core><small>${focus?percent(focus):'Tracked'}</small><b style="font-size:clamp(15px,4vw,21px)">${clockText(focus?focus.seconds:tracked)}</b>${focus?'<small>Tap to reset</small>':''}</div></div>
+ ${focus?`<b>${esc(focus.name)}</b><br><small>Total tracked · ${clockText(tracked)}</small>`:''}
+ ${!tracked?'<p>No saved sessions in this period.</p>':''}
+ ${groups.map((g,i)=>`<button class=legend aria-pressed="${focus===g}" onclick="${focus===g?"adjustPie('selected',null)":'choosePie('+i+')'}"><span style="border-radius:100%;height:10px;background:${g.color}"></span><span>${esc(g.name)}</span><b>${clockText(g.seconds)}</b><small>${percent(g)}</small></button>${focus===g?g.items.map(l=>`<div style="display:flex;justify-content:space-between;gap:8px;text-align:left;background:#faf9fc;padding:9px"><small>${esc(l.title)} · ${esc(l.date)}</small><small>${clockText(Math.round(l.min*60))}</small></div>`).join(''):''}`).join('')}
+ <label><input type=checkbox ${s.showRest?'checked':''} onchange="adjustPie('showRest',this.checked)"> Include untracked time</label>
+ ${s.showRest?'<small>Elapsed time minus logged sessions, down to zero.</small>':''}`
+}
+
 function render(n=page){
 page=n
 let {dreams,tasks,logs}=data
@@ -21,10 +109,10 @@ let cards=dreams.map((g,i)=>{
 let ts=tasks.filter(t=>t.g==g.id),k=ts.filter(t=>t.done).length
 return `<article><div class=cover style="background-image:${g.img?'url('+g.img+')':['linear-gradient(130deg,#dfd2fc,#bba6ef)','linear-gradient(135deg,#c3e0fb,#92bbd5)','linear-gradient(125deg,#ffdfc5,#f6b9be)'][i%3]}">${g.img?'':['🎓','🤖','✈️'][i%3]}</div><h3>${esc(g.title)}</h3><p>${esc(g.note||'')}</p><small>${k} of ${ts.length} tasks complete · ${time(sum(logs.filter(l=>l.g==g.id)))}</small><progress value="${k}" max="${ts.length||1}"></progress><div class=row>${btn('Edit vision','edit(0,'+g.id+')')}${btn('+ Task','edit(1,null,'+g.id+')')}</div></article>`}).join('')
 let board='<div class=row><h2>My vision board</h2>'+btn('＋ Add vision','edit(0)')+'</div><div class=cards>'+cards+'</div>'
-$('main').innerHTML=n==1?board:n==2?`<div class=row><h2>Activity · ${time(sum(logs))}</h2>${btn('＋ Log time','edit(2)','primary')}</div><article><h3>Study & work sessions</h3>${[...logs].sort((a,b)=>b.date.localeCompare(a.date)).map(l=>`<section><div>${esc(l.title)}<small>${l.date} · ${esc(subjectName(subjectId(l))||"General")} · ${goal(l.g)}</small></div>${time(l.min)}${btn('Edit','edit(2,'+l.id+')')}</section>`).join('')||'Log your first session to see it here.'}<h3>Completed tasks</h3>${tasks.filter(t=>t.done).map(t=>'<section><div>'+esc(t.title)+'<small>'+t.done+' · '+goal(t.g)+'</small></div>'+btn('Reopen','toggle('+t.id+')')+'</section>').join('')||'Check off a task to record it here.'}</article>`:
+$('main').innerHTML=n==1?board:n==2?`<div class=row><h2>Activity · ${time(sum(logs))}</h2>${btn('＋ Log time','edit(2)','primary')}</div><article style="max-width:560px;margin:16px auto"><div id=studyPie>${pieHTML()}</div></article><article><h3>Study & work sessions</h3>${[...logs].sort((a,b)=>b.date.localeCompare(a.date)).map(l=>`<section><div>${esc(l.title)}<small>${l.date} · ${esc(subjectName(subjectId(l))||"General")} · ${goal(l.g)}</small></div>${time(l.min)}${btn('Edit','edit(2,'+l.id+')')}</section>`).join('')||'Log your first session to see it here.'}<h3>Completed tasks</h3>${tasks.filter(t=>t.done).map(t=>'<section><div>'+esc(t.title)+'<small>'+t.done+' · '+goal(t.g)+'</small></div>'+btn('Reopen','toggle('+t.id+')')+'</section>').join('')||'Check off a task to record it here.'}</article>`:
 `<div class=hero>${art}<div class=tag>${new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}).toUpperCase()}</div><h1>Hello <i>✧</i></h1><p>${mins[6]?time(mins[6])+' of focused work today.':'What will bring you closer to your dreams today?'}</p>${btn('＋ Log study or work','edit(2)','primary')}</div>
 <div id=timer></div><div id=subjects></div><div class=grid><article><div class=row><h2>Today’s focus</h2>${btn('＋ Add task','edit(1)')}</div><p>${done} of ${list.length} tasks complete</p>${list.map(t=>`<section><input aria-label="Complete task" type=checkbox ${t.done?'checked':''} onchange="toggle(${t.id})"><div style="${t.done?'text-decoration:line-through':''}">${esc(t.title)}<small>✦　${goal(t.g)}</small></div>${btn('•••','edit(1,'+t.id+')')}</section>`).join('')}</article>
-<article><div class=row><h2>Focus time</h2><small>Last 7 days</small></div><h2><i>${time(mins.reduce((a,b)=>a+b))}</i></h2><div class=bars>${mins.map((m,i)=>`<small>${m?time(m):''}<div class=bar style="height:${95*m/Math.max(...mins,1)}px;background:${i==6?'#754aba':'#d8c8f6'}"></div>${new Date(days[i]+'T12:00').toLocaleDateString('en',{weekday:'short'})}</small>`).join('')}</div>${btn('View activity →','render(2)')}</article></div>`+board
+<article><div id=studyPie>${pieHTML()}</div></article></div>`+board
 $('main').innerHTML+='<footer><small>Local copy on this device</small> '+btn('Export backup','backup()')+btn('Import backup','document.querySelector("#restore").click()')+'<input hidden type=file id=restore accept=".json" onchange="restoreFile(this)"></footer>'
 showTimer();drawTargets()
 }
