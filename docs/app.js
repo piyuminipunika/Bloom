@@ -44,7 +44,7 @@ function pieReport(){
  let group=map.get(key);group.seconds+=sec;tracked+=sec;group.items.push(log)
  }
  const groups=[...map.values()].sort((a,b)=>b.seconds-a.seconds)
- groups.forEach((g,i)=>g.color=palette[i]||'hsl('+((i*137)%360)+',55%,54%)')
+ groups.forEach(g=>g.color=trackColor(Number(g.key.slice(1))))
  let rest=pieState.showRest?Math.max(0,range.span-tracked):0
  if(rest)groups.push({key:'rest',name:'Untracked',seconds:rest,items:[],color:'#d7dce9'})
  const total=tracked+rest
@@ -87,7 +87,7 @@ function pieHTML(){
  #studyPie label{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0;color:#706784;font-size:13px}
  #studyPie input{margin:0;width:17px;height:17px}
  </style>
- <div class=row><h3>Time by subject</h3><button onclick="pieState.offset=0;adjustPie('period',0)">Today</button></div>
+ <div class=row><h3>Subjects & projects</h3><button onclick="pieState.offset=0;adjustPie('period',0)">Today</button></div>
  <div class=tabs>${['Day','Week','Month','Year'].map((t,i)=>`<button aria-pressed="${i===s.period}" onclick="adjustPie('period',${i})">${t}</button>`).join('')}</div>
  <div style="display:flex;gap:4px;align-items:center;justify-content:space-between"><button aria-label="Previous period" onclick="adjustPie('offset',${s.offset-1})">‹</button><b>${range.title}</b><button aria-label="Next period" ${s.offset===0?'disabled':''} onclick="adjustPie('offset',${s.offset+1})">›</button></div>
  <div class=donut onclick="tapPie(event)" style="background:${colors?'conic-gradient('+colors+')':'#edeaf5'}">
@@ -129,17 +129,65 @@ if(old)Object.assign(old,v);else a.unshift({...v,id:Date.now()});save()}
 modal.showModal()}
 function backup(){let a=document.createElement('a');a.download='Bloom-'+day()+'.json';a.href=URL.createObjectURL(new Blob([JSON.stringify(data)]));a.click()}
 async function restoreFile(el){try{let d=JSON.parse(await el.files[0].text());for(let k of ['dreams','tasks','logs'])if(!Array.isArray(d[k])||d[k].some(x=>!Number.isSafeInteger(x.id)||typeof x.title!='string'||(x.img!==undefined&&!/^data:image\/jpeg;base64,[a-zA-Z0-9+/=]+$/.test(x.img))||(x.done!=null&&!/^\d{4}-\d\d-\d\d$/.test(x.done))||(k=='logs'&&(!Number.isFinite(x.min)||!/^\d{4}-\d\d-\d\d$/.test(x.date)))))throw Error()
-if(d.subjects!==undefined&&(!Array.isArray(d.subjects)||d.subjects.some(z=>!Number.isSafeInteger(z.id)||typeof z.name!='string'||!Number.isInteger(z.minutes)||z.minutes<1||z.minutes>1440)))throw Error()
+if(d.subjects!==undefined&&(!Array.isArray(d.subjects)||d.subjects.some(z=>!Number.isSafeInteger(z.id)||typeof z.name!='string'||!Number.isInteger(z.minutes)||z.minutes<(z.project?0:1)||z.minutes>1440)))throw Error()
 if(!d.dreams.length&&!d.tasks.length&&!d.logs.length&&!d.subjects?.length)throw Error()
 if(localStorage.pagesBloom||timer||session)return alert('To prevent overwriting progress, import only in an empty, unconnected browser. Keep both backups.')
 if(confirm('Import '+d.logs.length+' sessions, '+d.tasks.length+' tasks, '+d.dreams.length+' visions and '+(d.subjects||[]).length+' subjects? Check these counts first.')){
 if(db)await record('original',d)
 localStorage.pagesBloom=JSON.stringify(d);data=d;render();sync()}}catch{alert('Cannot restore this backup. Check file and storage space.')}}
 let timer=JSON.parse(localStorage.pagesBloomTimer||'null'),notice=''
+function trackColor(id){
+ const colors=['#3579e7','#da4464','#229679','#a65cda','#d87533','#258da8','#7063db','#b37c18']
+ const index=subjects().findIndex(s=>s.id===id)
+ return index<0?'#858198':colors[index]||'hsl('+((index*137)%360)+',55%,42%)'
+}
+function stopwatchList(){
+ return `<article style="margin-top:20px">
+ <div class=row><h2>Stopwatch</h2>${btn('＋ Project','projectForm()')}</div>
+ <small>Tap play to start. Stop when you finish.</small>
+ <div style="margin-top:14px">${subjects().filter(s=>!s.hidden).map(s=>{
+ const c=trackColor(s.id)
+ return `<section style="gap:10px;padding:12px 0">
+ <button aria-label="Start ${esc(s.name)}" onclick="playTrack(${s.id})" style="background:${c};border-radius:50%;padding:0 0 0 3px;color:white;width:42px;height:42px;flex:none;font-size:17px">▶</button>
+ <div style="min-width:0"><b>${esc(s.name)}</b><small>${s.project?'Project':'Subject'} · ${clockText(stats(s).completed)} today</small></div>
+ <button aria-label="Settings for ${esc(s.name)}" onclick="projectForm(${s.id})" style="padding:10px;background:transparent;color:#75648d">•••</button></section>`
+ }).join('')||'<p>Add a project or a subject to start tracking.</p>'}</div>${subjects().some(s=>s.hidden)?'<details><summary>Hidden projects</summary>'+subjects().filter(s=>s.hidden).map(s=>btn('Show '+esc(s.name),'unhideProject('+s.id+')')).join('')+'</details>':''}</article>`
+}
+function projectForm(id){
+ const item=subjects().find(s=>s.id===id)
+ form.innerHTML=`<h2>${item?'Tracking settings':'New project'}</h2>
+ ${!item||item.project?`<label>Project name<input name=project required maxlength=80 placeholder="Robotics Projects" value="${esc(item?.name||'')}"></label>`:`<p>${esc(item.name)}</p>`}
+ <label>Linked vision<select name=vision><option value="-1">General</option>${data.dreams.map(g=>`<option value="${g.id}" ${item?.vision===g.id?'selected':''}>${esc(g.title)}</option>`).join('')}</select></label>
+ <div class=row>${item?.project?'<button type=button id=archive>Hide</button>':''}<button type=button onclick="modal.close()">Cancel</button><button class=primary>Save</button></div>`
+ if(item?.project)$('#archive').onclick=()=>{item.hidden=true;save()}
+ form.onsubmit=e=>{
+ e.preventDefault()
+ const name=form.elements.project?.value.trim()||(!item?.project&&item?.name)
+ if(!name)return alert('Enter a project name.')
+ const match=subjects().find(s=>s!==item&&s.name.toLowerCase()===name.toLowerCase())
+ if(match?.hidden&&!item){match.hidden=false;save();return}
+ if(match)return alert('This name is already in use.')
+ const vision=+form.elements.vision.value
+ if(item)Object.assign(item,{name,vision})
+ else subjects().push({id:Date.now(),name,vision,project:true,minutes:0})
+ save()
+ }
+ modal.showModal()
+}
+function playTrack(id){
+ if(timer)return
+ const s=subjects().find(x=>x.id===id)
+ if(!s)return
+ const now=Date.now()
+ timer={id:now,sid:id,g:data.dreams.some(g=>g.id===s.vision)?s.vision:-1,title:s.name,stopwatch:true,total:Number.MAX_SAFE_INTEGER,used:0,start:now}
+ remember()
+ $('#timer')?.scrollIntoView?.({block:'nearest'})
+}
+function unhideProject(id){subjects().find(s=>s.id===id).hidden=false;save()}
 function showTimer(){
 let box=$('#timer');if(!box)return
-box.innerHTML='<article style="margin-top:20px"><div class=row><h2>Focus timer</h2><small id=status></small></div>'+(timer?
-`<div class=row style="flex-wrap:wrap"><div style="flex:1;min-width:155px"><strong>${esc(timer.title)}</strong><br><small>${goal(timer.g)}</small></div><b id=clock style="font:36px monospace;color:#7047b0"></b><div>${btn(timer.start?'Pause':'Resume','pauseTimer()','primary')} ${btn('Finish & log','finishTimer()','')} ${btn('Discard','discardTimer()')}</div></div>`:
+box.innerHTML=(timer?'':stopwatchList())+'<article style="margin-top:20px"><div class=row><h2>'+(timer?.stopwatch?'Stopwatch':'Focus timer')+'</h2><small id=status></small></div>'+(timer?
+`<div class=row style="flex-wrap:wrap"><div style="flex:1;min-width:155px"><strong>${esc(timer.title)}</strong><br><small>${goal(timer.g)}</small></div><b id=clock style="font:36px monospace;color:#7047b0"></b><div>${btn(timer.start?'Pause':'Resume','pauseTimer()','primary')} ${btn(timer.stopwatch?'■ Stop & save':'Finish & log','finishTimer()','')} ${btn('Discard','discardTimer()')}</div></div>`:
 `<form id=focus style="display:flex;align-items:end;gap:12px;flex-wrap:wrap"><label style="flex:2;min-width:180px;margin:0">Vision<select name=g required><option value="">Choose a dream</option>${data.dreams.map(d=>'<option value="'+d.id+'">'+esc(d.title)+'</option>').join('')}<option value="-1">General</option></select></label>${subjectSelect()}<label style="flex:2;min-width:170px;margin:0">Study topic<input name=topic placeholder="e.g. Control Systems" maxlength=100></label><label style="width:95px;margin:0">Minutes<input type=number name=duration min=1 max=720 value=25 required></label><button class=primary style="height:44px">▶ Start timer</button></form>`)+'</article>'
 if(!timer){$('#status').textContent=notice||'Auto-log on completion'
 $('#focus').onsubmit=e=>{e.preventDefault();let v=new FormData(e.target),now=Date.now();timer={id:now,sid:+v.get('sid'),g:+v.get('g'),title:v.get('topic').trim()||subjectName(+v.get('sid'))||'Study session',total:+v.get('duration')*60000,used:0,start:now};remember()}}
@@ -156,10 +204,17 @@ let min=Math.max(1,Math.floor(ms/1000))/60
 let entry={id:t.id,sid:t.sid,title:t.title,g:t.g,min,date:new Date(end).toLocaleDateString('sv-SE')}
 if(!data.logs.some(l=>l.id===t.id))data.logs.unshift(entry)
 try{localStorage.pagesBloom=JSON.stringify(data);queueSync()}catch{timer.used=ms;timer.start=0;timer.blocked=true;localStorage.pagesBloomTimer=JSON.stringify(timer);alert('Storage full. Export a backup and free space, then choose Finish & log.');return}
-notice='Saved · '+time(min);timer=null;remember();render()
+if(t.stopwatch)Object.assign(pieState,{offset:0,period:0,selected:null})
+notice='Saved · '+clockText(Math.round(min*60));timer=null;remember();render()
 }
 function tick(){
 if(!timer)return
+if(timer.stopwatch){
+ const stamp=clockText(Math.floor(elapsed()/1000))
+ document.title=stamp+' · Bloom'
+ if($('#clock')){$('#clock').textContent=stamp;$('#status').textContent=timer.start?'Tracking':'Paused'}
+ return
+}
 let left=Math.ceil((timer.total-elapsed())/1000)
 if(!left&&!timer.blocked)return finishTimer()
 let stamp=Math.floor(left/60).toString().padStart(2,'0')+':'+String(left%60).padStart(2,'0')
@@ -181,7 +236,7 @@ let completed=data.logs.filter(l=>l.date===day()&&subjectId(l)===s.id).reduce((a
 return {completed,remaining:Math.max(0,s.minutes*60-completed)}}
 function drawTargets(){
 let box=$('#subjects');if(!box)return
-box.innerHTML=`<article><div class=row><h2>Daily study targets</h2>${btn('＋ Subject','targetEdit()')}</div><p>Today · ${new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long'})} · Resets at midnight</p><div class=targets>${subjects().map(s=>{
+box.innerHTML=`<article><div class=row><h2>Daily study targets</h2>${btn('＋ Subject','targetEdit()')}</div><p>Today · ${new Date().toLocaleDateString('en-GB',{day:'numeric',month:'long'})} · Resets at midnight</p><div class=targets>${subjects().filter(s=>!s.project).map(s=>{
 let {completed,remaining}=stats(s)
 return `<div class=subject><div class=row><b>${esc(s.name)}</b>${btn('Edit','targetEdit('+s.id+')')}</div><small>Goal · ${duration(s.minutes*60)}</small><progress value="${completed}" max="${s.minutes*60}"></progress><div class=row><small>Completed<br><strong>${duration(completed)}</strong></small><small>Remaining<br><strong>${duration(remaining)}</strong></small></div><div style="margin-top:12px">${remaining?'':'✓ Target reached　'}${timer?'':btn('▶ Study','chooseSubject('+s.id+')')}${btn('＋ Log','logSubject('+s.id+')')}</div></div>`}).join('')}</div></article>`
 }
