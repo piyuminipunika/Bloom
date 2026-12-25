@@ -39,7 +39,7 @@ function pieReport(){
  for(const log of data.logs){
  if(log.date<range.from||log.date>=range.until)continue
  const sec=Math.round(log.min*60);if(!(sec>0))continue
- const id=subjectId(log),name=subjectName(id)||log.title.trim()||'Other',key=subjectName(id)?'s'+id:'t'+name.toLowerCase()
+ const id=subjectId(log),name=subjectName(id)||'No subject',key=subjectName(id)?'s'+id:'none'
  if(!map.has(key))map.set(key,{key,name,seconds:0,items:[]})
  let group=map.get(key);group.seconds+=sec;tracked+=sec;group.items.push(log)
  }
@@ -87,13 +87,13 @@ function pieHTML(){
  #studyPie label{display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0;color:#706784;font-size:13px}
  #studyPie input{margin:0;width:17px;height:17px}
  </style>
- <div class=row><h2>Study time</h2><button onclick="adjustPie('offset',0)">Today</button></div>
+ <div class=row><h3>Time by subject</h3><button onclick="pieState.offset=0;adjustPie('period',0)">Today</button></div>
  <div class=tabs>${['Day','Week','Month','Year'].map((t,i)=>`<button aria-pressed="${i===s.period}" onclick="adjustPie('period',${i})">${t}</button>`).join('')}</div>
  <div style="display:flex;gap:4px;align-items:center;justify-content:space-between"><button aria-label="Previous period" onclick="adjustPie('offset',${s.offset-1})">‹</button><b>${range.title}</b><button aria-label="Next period" ${s.offset===0?'disabled':''} onclick="adjustPie('offset',${s.offset+1})">›</button></div>
  <div class=donut onclick="tapPie(event)" style="background:${colors?'conic-gradient('+colors+')':'#edeaf5'}">
  <div class=core><small>${focus?percent(focus):'Tracked'}</small><b style="font-size:clamp(15px,4vw,21px)">${clockText(focus?focus.seconds:tracked)}</b>${focus?'<small>Tap to reset</small>':''}</div></div>
  ${focus?`<b>${esc(focus.name)}</b><br><small>Total tracked · ${clockText(tracked)}</small>`:''}
- ${!tracked?'<p>No saved sessions in this period.</p>':''}
+ ${!tracked?'<p>No sessions yet. Pick a subject when you start a timer or log time.</p>':''}
  ${groups.map((g,i)=>`<button class=legend aria-pressed="${focus===g}" onclick="${focus===g?"adjustPie('selected',null)":'choosePie('+i+')'}"><span style="border-radius:100%;height:10px;background:${g.color}"></span><span>${esc(g.name)}</span><b>${clockText(g.seconds)}</b><small>${percent(g)}</small></button>${focus===g?g.items.map(l=>`<div style="display:flex;justify-content:space-between;gap:8px;text-align:left;background:#faf9fc;padding:9px"><small>${esc(l.title)} · ${esc(l.date)}</small><small>${clockText(Math.round(l.min*60))}</small></div>`).join(''):''}`).join('')}
  <label><input type=checkbox ${s.showRest?'checked':''} onchange="adjustPie('showRest',this.checked)"> Include untracked time</label>
  ${s.showRest?'<small>Elapsed time minus logged sessions, down to zero.</small>':''}`
@@ -109,10 +109,10 @@ let cards=dreams.map((g,i)=>{
 let ts=tasks.filter(t=>t.g==g.id),k=ts.filter(t=>t.done).length
 return `<article><div class=cover style="background-image:${g.img?'url('+g.img+')':['linear-gradient(130deg,#dfd2fc,#bba6ef)','linear-gradient(135deg,#c3e0fb,#92bbd5)','linear-gradient(125deg,#ffdfc5,#f6b9be)'][i%3]}">${g.img?'':['🎓','🤖','✈️'][i%3]}</div><h3>${esc(g.title)}</h3><p>${esc(g.note||'')}</p><small>${k} of ${ts.length} tasks complete · ${time(sum(logs.filter(l=>l.g==g.id)))}</small><progress value="${k}" max="${ts.length||1}"></progress><div class=row>${btn('Edit vision','edit(0,'+g.id+')')}${btn('+ Task','edit(1,null,'+g.id+')')}</div></article>`}).join('')
 let board='<div class=row><h2>My vision board</h2>'+btn('＋ Add vision','edit(0)')+'</div><div class=cards>'+cards+'</div>'
-$('main').innerHTML=n==1?board:n==2?`<div class=row><h2>Activity · ${time(sum(logs))}</h2>${btn('＋ Log time','edit(2)','primary')}</div><article style="max-width:560px;margin:16px auto"><div id=studyPie>${pieHTML()}</div></article><article><h3>Study & work sessions</h3>${[...logs].sort((a,b)=>b.date.localeCompare(a.date)).map(l=>`<section><div>${esc(l.title)}<small>${l.date} · ${esc(subjectName(subjectId(l))||"General")} · ${goal(l.g)}</small></div>${time(l.min)}${btn('Edit','edit(2,'+l.id+')')}</section>`).join('')||'Log your first session to see it here.'}<h3>Completed tasks</h3>${tasks.filter(t=>t.done).map(t=>'<section><div>'+esc(t.title)+'<small>'+t.done+' · '+goal(t.g)+'</small></div>'+btn('Reopen','toggle('+t.id+')')+'</section>').join('')||'Check off a task to record it here.'}</article>`:
+$('main').innerHTML=n==1?board:n==2?`<div class=row><h2>Activity · ${time(sum(logs))}</h2>${btn('＋ Log time','edit(2)','primary')}</div><article style="margin:18px 0"><div class=row><h2>Tasks</h2>${btn('＋ Add task','edit(1)')}</div><p>${done} of ${list.length} tasks complete</p>${list.map(t=>`<section><input aria-label="Complete task" type=checkbox ${t.done?'checked':''} onchange="toggle(${t.id})"><div style="${t.done?'text-decoration:line-through':''}">${esc(t.title)}<small>✦　${goal(t.g)}</small></div>${btn('•••','edit(1,'+t.id+')')}</section>`).join('')}</article>
+<article><h3>Study & work sessions</h3>${[...logs].sort((a,b)=>b.date.localeCompare(a.date)).map(l=>`<section><div>${esc(l.title)}<small>${l.date} · ${esc(subjectName(subjectId(l))||"General")} · ${goal(l.g)}</small></div>${time(l.min)}${btn('Edit','edit(2,'+l.id+')')}</section>`).join('')||'Log your first session to see it here.'}<h3>Completed tasks</h3>${tasks.filter(t=>t.done).map(t=>'<section><div>'+esc(t.title)+'<small>'+t.done+' · '+goal(t.g)+'</small></div>'+btn('Reopen','toggle('+t.id+')')+'</section>').join('')||'Check off a task to record it here.'}</article>`:
 `<div class=hero>${art}<div class=tag>${new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'}).toUpperCase()}</div><h1>Hello <i>✧</i></h1><p>${mins[6]?time(mins[6])+' of focused work today.':'What will bring you closer to your dreams today?'}</p>${btn('＋ Log study or work','edit(2)','primary')}</div>
-<div id=timer></div><div id=subjects></div><div class=grid><article><div class=row><h2>Today’s focus</h2>${btn('＋ Add task','edit(1)')}</div><p>${done} of ${list.length} tasks complete</p>${list.map(t=>`<section><input aria-label="Complete task" type=checkbox ${t.done?'checked':''} onchange="toggle(${t.id})"><div style="${t.done?'text-decoration:line-through':''}">${esc(t.title)}<small>✦　${goal(t.g)}</small></div>${btn('•••','edit(1,'+t.id+')')}</section>`).join('')}</article>
-<article><div id=studyPie>${pieHTML()}</div></article></div>`+board
+<div id=timer></div><div id=subjects></div><article style="margin:22px 0"><div class=row><h2>Focus time</h2><small>Last 7 days</small></div><div class=row style="border-bottom:1px solid #eeeaf5;padding-bottom:12px"><strong style="color:#7047b0;font-size:23px">${clockText(Math.round(mins.reduce((a,b)=>a+b,0)*60))}</strong>${btn('View activity →','render(2)')}</div><div id=studyPie style="max-width:540px;margin:12px auto 0">${pieHTML()}</div></article>`+board
 $('main').innerHTML+='<footer><small>Local copy on this device</small> '+btn('Export backup','backup()')+btn('Import backup','document.querySelector("#restore").click()')+'<input hidden type=file id=restore accept=".json" onchange="restoreFile(this)"></footer>'
 showTimer();drawTargets()
 }
